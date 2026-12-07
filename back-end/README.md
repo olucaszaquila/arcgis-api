@@ -19,7 +19,7 @@ API do projeto Mapa da Malha de Itanhaém. O backend consulta serviços ArcGIS, 
 ## Instalação
 
 ```powershell
-cd front-end
+cd back-end
 npm install
 ```
 
@@ -71,7 +71,7 @@ Sem `ADMIN_TOKEN`, as rotas administrativas ficam desabilitadas.
 ## Estrutura
 
 ```text
-front-end/
+back-end/
 ├── src/
 │   ├── server.js  # Inicialização do Fastify e rotas da API
 │   ├── db.js      # Tabelas SQLite e opções de status

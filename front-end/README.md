@@ -19,7 +19,7 @@ Interface web React para visualizar as camadas da malha em um mapa MapLibre e at
 ## Instalação
 
 ```powershell
-cd back-end
+cd front-end
 npm install
 ```
 
@@ -56,7 +56,7 @@ Em produção, o mesmo caminho deve ser encaminhado pelo proxy reverso para o ba
 ## Estrutura
 
 ```text
-back-end/
+front-end/
 ├── src/
 │   ├── App.jsx        # Estado principal, filtros e painel lateral
 │   ├── MapView.jsx    # Mapa, fontes GeoJSON, seleção e popup
