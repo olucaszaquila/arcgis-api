@@ -1,0 +1,9 @@
+.bkup/
+**/node_modules/
+**/dist/
+**/data.db
+**/data.db-shm
+**/data.db-wal
+.env
+.env.*
+!.env.example
