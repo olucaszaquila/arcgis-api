@@ -1,0 +1,23 @@
+# Blueprint do Render: um único serviço que serve a API e a interface web.
+# Os dados ficam no Turso (o disco do plano free é apagado a cada deploy/reinício).
+services:
+  - type: web
+    name: mapa-itanhaem
+    runtime: node
+    plan: free
+    buildCommand: cd front-end && npm ci && npm run build && cd ../back-end && npm ci
+    startCommand: cd back-end && npm start
+    healthCheckPath: /api/camadas
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      # Preencher no painel do Render com os dados do banco criado no Turso
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      # Token das rotas de admin (POST /api/sync, GET /api/admin/orfaos), gerado pelo Render
+      - key: ADMIN_TOKEN
+        generateValue: true

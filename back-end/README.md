@@ -1,13 +1,13 @@
 # Backend - Mapa da Malha de Itanhaém
 
-API do projeto Mapa da Malha de Itanhaém. O backend consulta serviços ArcGIS, mantém uma cópia local em SQLite e fornece dados GeoJSON e controle de status ao aplicativo web.
+API do projeto Mapa da Malha de Itanhaém. O backend consulta serviços ArcGIS, mantém uma cópia em SQLite (arquivo local no desenvolvimento, banco Turso em produção) e fornece dados GeoJSON e controle de status ao aplicativo web. Quando o build do frontend existe em `front-end/dist`, o backend também serve a interface.
 
 ## Tecnologias
 
 - Node.js 20 ou superior
 - Fastify 5
-- `@fastify/cors`
-- SQLite via `better-sqlite3`
+- `@fastify/cors` e `@fastify/static`
+- SQLite via `@libsql/client` (arquivo local ou Turso)
 - Serviços ArcGIS FeatureServer
 
 ## Pré-requisitos
@@ -55,7 +55,9 @@ npm run dev
 | `PORT` | `3001` | Porta HTTP |
 | `HOST` | `127.0.0.1` | Interface de rede |
 | `CORS_ORIGIN` | `http://localhost:5173` | Origem autorizada pelo CORS |
-| `DB_FILE` | `data.db` | Caminho do banco SQLite |
+| `DB_FILE` | `data.db` | Caminho do banco SQLite local (usado quando `TURSO_DATABASE_URL` não está definida) |
+| `TURSO_DATABASE_URL` | Não definido | URL do banco Turso (`libsql://...`). Quando definida, substitui o arquivo local |
+| `TURSO_AUTH_TOKEN` | Não definido | Token de acesso do banco Turso |
 | `ADMIN_TOKEN` | Não definido | Token das rotas administrativas |
 
 Exemplo:
@@ -73,8 +75,8 @@ Sem `ADMIN_TOKEN`, as rotas administrativas ficam desabilitadas.
 ```text
 back-end/
 ├── src/
-│   ├── server.js  # Inicialização do Fastify e rotas da API
-│   ├── db.js      # Tabelas SQLite e opções de status
+│   ├── server.js  # Inicialização do Fastify, rotas da API e interface web
+│   ├── db.js      # Conexão (local ou Turso), tabelas e opções de status
 │   ├── layers.js  # Catálogo e configuração das camadas ArcGIS
 │   └── sync.js    # Consulta paginada e sincronização
 ├── data.db
@@ -96,7 +98,7 @@ Cada camada é consultada em blocos de até 2.000 registros. Respostas vazias ou
 
 ## Banco SQLite
 
-O arquivo é criado automaticamente na inicialização.
+Sem `TURSO_DATABASE_URL`, o banco é o arquivo local `DB_FILE`. Com ela, o backend usa o banco Turso. Nos dois casos, as tabelas são criadas automaticamente na inicialização.
 
 - `meta`: metadados de última edição e sincronização
 - `feicao`: feições GeoJSON e atributos

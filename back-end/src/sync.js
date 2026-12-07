@@ -1,4 +1,4 @@
-import { db, DEFAULT_STATUS } from "./db.js";
+import { db, get, DEFAULT_STATUS } from "./db.js";
 import { CAMADAS } from "./layers.js";
 
 const PAGE = 2000; // maxRecordCount dos serviços
@@ -41,25 +41,32 @@ function bboxOf(geom) {
   return [a, b, c, d];
 }
 
-// Tudo numa transação: o mapa nunca enxerga uma camada pela metade
-const replaceLayer = db.transaction((c, rows, lastEdit) => {
-  db.prepare("DELETE FROM feicao WHERE camada = ?").run(c.id);
-  const ins = db.prepare(`INSERT INTO feicao VALUES
-    (@camada, @objectid, @fkey, @rotulo, @props, @geom, @minx, @miny, @maxx, @maxy)`);
-  for (const r of rows) ins.run(r);
+const COLS = ["camada", "objectid", "fkey", "rotulo", "props", "geom", "minx", "miny", "maxx", "maxy"];
+const LOTE = 200; // linhas por INSERT (200 x 10 parâmetros, bem abaixo do limite do SQLite)
+
+// Tudo num único batch "write", que roda como uma transação: o mapa nunca enxerga uma camada pela metade
+async function replaceLayer(c, rows, lastEdit) {
+  const stmts = [{ sql: "DELETE FROM feicao WHERE camada = ?", args: [c.id] }];
+  for (let i = 0; i < rows.length; i += LOTE) {
+    const lote = rows.slice(i, i + LOTE);
+    const valores = lote.map(() => `(${COLS.map(() => "?").join(",")})`).join(",");
+    stmts.push({ sql: `INSERT INTO feicao VALUES ${valores}`, args: lote.flatMap((r) => COLS.map((k) => r[k])) });
+  }
 
   if (c.status) {
     // chave nova -> 'pendente'; chave que sumiu -> ativa=0 (o status é preservado)
-    db.prepare(`INSERT OR IGNORE INTO feicao_status (camada, fkey, status)
-                SELECT DISTINCT camada, fkey, ? FROM feicao WHERE camada = ?`).run(DEFAULT_STATUS, c.id);
-    db.prepare(`UPDATE feicao_status
-                SET ativa = CASE WHEN fkey IN (SELECT fkey FROM feicao WHERE camada = @c) THEN 1 ELSE 0 END
-                WHERE camada = @c`).run({ c: c.id });
+    stmts.push({ sql: `INSERT OR IGNORE INTO feicao_status (camada, fkey, status)
+                       SELECT DISTINCT camada, fkey, ? FROM feicao WHERE camada = ?`, args: [DEFAULT_STATUS, c.id] });
+    stmts.push({ sql: `UPDATE feicao_status
+                       SET ativa = CASE WHEN fkey IN (SELECT fkey FROM feicao WHERE camada = ?) THEN 1 ELSE 0 END
+                       WHERE camada = ?`, args: [c.id, c.id] });
   }
-  const setMeta = db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v");
-  if (lastEdit) setMeta.run(`last_edit:${c.id}`, lastEdit);
-  setMeta.run(`synced_at:${c.id}`, new Date().toISOString());
-});
+  const setMeta = (k, v) => ({ sql: "INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", args: [k, v] });
+  if (lastEdit) stmts.push(setMeta(`last_edit:${c.id}`, lastEdit));
+  stmts.push(setMeta(`synced_at:${c.id}`, new Date().toISOString()));
+
+  await db.batch(stmts, "write");
+}
 
 const running = new Set();
 export async function sync(c, { force = false } = {}) {
@@ -67,7 +74,7 @@ export async function sync(c, { force = false } = {}) {
   running.add(c.id);
   try {
     const lastEdit = await fetchLastEdit(c);
-    const saved = db.prepare("SELECT v FROM meta WHERE k = ?").get(`last_edit:${c.id}`)?.v;
+    const saved = (await get("SELECT v FROM meta WHERE k = ?", [`last_edit:${c.id}`]))?.v;
     if (!force && lastEdit && lastEdit === saved) return { camada: c.id, skipped: "sem mudanças" };
 
     const feats = await fetchAll(c);
@@ -89,7 +96,7 @@ export async function sync(c, { force = false } = {}) {
     }
     if (!rows.length) throw new Error("nenhuma feição com chave válida; dados atuais mantidos");
 
-    replaceLayer(c, rows, lastEdit);
+    await replaceLayer(c, rows, lastEdit);
     // 'duplicadas' > 0 numa camada com unica: true significa que a chave não está identificando bem
     return { camada: c.id, feicoes: rows.length, semChave, ...(c.unica && duplicadas ? { duplicadas } : {}) };
   } finally { running.delete(c.id); }

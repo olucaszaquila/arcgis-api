@@ -51,7 +51,7 @@ O diretório `dist` é gerado pelo Vite.
 
 O proxy em `vite.config.js` encaminha `/api` para `http://localhost:3001`.
 
-Em produção, o mesmo caminho deve ser encaminhado pelo proxy reverso para o backend.
+Em produção, o próprio backend serve o build de `dist` na mesma origem da API, então não é preciso proxy nem CORS. Veja o deploy no Render no [README principal](../README.md).
 
 ## Estrutura
 

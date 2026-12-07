@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { createClient } from "@libsql/client";
 
 // Status possíveis (ajuste à vontade). Valem para todas as camadas com status: true.
 export const STATUS = {
@@ -9,35 +9,48 @@ export const STATUS = {
 };
 export const DEFAULT_STATUS = "pendente";
 
-export const db = new Database(process.env.DB_FILE ?? "data.db");
-db.pragma("journal_mode = WAL");
+// Produção: banco Turso (TURSO_DATABASE_URL + TURSO_AUTH_TOKEN).
+// Desenvolvimento: sem essas variáveis, usa um arquivo SQLite local (DB_FILE, padrão data.db).
+export const db = createClient(process.env.TURSO_DATABASE_URL
+  ? { url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN }
+  : { url: `file:${process.env.DB_FILE ?? "data.db"}` });
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+// Linhas como objetos simples { coluna: valor }
+const objetos = (rs) => rs.rows.map((r) => Object.fromEntries(rs.columns.map((col, i) => [col, r[i]])));
+export const all = async (sql, args = []) => objetos(await db.execute({ sql, args }));
+export const get = async (sql, args = []) => (await all(sql, args))[0];
 
-  -- Geometria e atributos: vêm do ArcGIS, recarregados por camada a cada sincronização
-  CREATE TABLE IF NOT EXISTS feicao (
-    camada   TEXT NOT NULL,
-    objectid INTEGER,
-    fkey     TEXT NOT NULL,      -- chave de negócio (várias linhas podem repetir: bacias em partes)
-    rotulo   TEXT,
-    props    TEXT NOT NULL,      -- atributos em JSON
-    geom     TEXT NOT NULL,      -- geometria GeoJSON
-    minx REAL, miny REAL, maxx REAL, maxy REAL
-  );
-  CREATE INDEX IF NOT EXISTS idx_feicao ON feicao (camada, fkey);
+export async function initDb() {
+  await db.batch([
+    "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)",
 
-  -- Status: é do seu sistema, a sincronização nunca apaga
-  CREATE TABLE IF NOT EXISTS feicao_status (
-    camada TEXT NOT NULL, fkey TEXT NOT NULL,
-    status TEXT NOT NULL, observacao TEXT, atualizado_por TEXT, atualizado_em TEXT,
-    ativa  INTEGER NOT NULL DEFAULT 1,   -- 0 = sumiu do ArcGIS (possível renomeação/redesenho)
-    PRIMARY KEY (camada, fkey)
-  );
+    // Geometria e atributos: vêm do ArcGIS, recarregados por camada a cada sincronização.
+    // fkey é a chave de negócio (várias linhas podem repetir: bacias em partes);
+    // props guarda os atributos em JSON e geom a geometria GeoJSON.
+    `CREATE TABLE IF NOT EXISTS feicao (
+      camada   TEXT NOT NULL,
+      objectid INTEGER,
+      fkey     TEXT NOT NULL,
+      rotulo   TEXT,
+      props    TEXT NOT NULL,
+      geom     TEXT NOT NULL,
+      minx REAL, miny REAL, maxx REAL, maxy REAL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_feicao ON feicao (camada, fkey)",
 
-  CREATE TABLE IF NOT EXISTS feicao_status_hist (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    camada TEXT NOT NULL, fkey TEXT NOT NULL, status TEXT NOT NULL,
-    observacao TEXT, atualizado_por TEXT, atualizado_em TEXT NOT NULL
-  );
-`);
+    // Status: é do seu sistema, a sincronização nunca apaga.
+    // ativa = 0 quando a chave sumiu do ArcGIS (possível renomeação/redesenho).
+    `CREATE TABLE IF NOT EXISTS feicao_status (
+      camada TEXT NOT NULL, fkey TEXT NOT NULL,
+      status TEXT NOT NULL, observacao TEXT, atualizado_por TEXT, atualizado_em TEXT,
+      ativa  INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (camada, fkey)
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS feicao_status_hist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      camada TEXT NOT NULL, fkey TEXT NOT NULL, status TEXT NOT NULL,
+      observacao TEXT, atualizado_por TEXT, atualizado_em TEXT NOT NULL
+    )`,
+  ], "write");
+}
